@@ -20,6 +20,7 @@ metadata:
 type: Opaque
 stringData:
   POSTGRES_USER: "umed_admin"
-  POSTGRES_PASSWORD: "ChangeMeStrongPassword123!"
+  POSTGRES_PASSWORD: "2B3851F162c6b3e10d0bfc5cfE5a!"
   POSTGRES_DB: "umed_clinic"
-  DATABASE_URL: "postgresql://umed_admin:ChangeMeStrongPassword123!@umed-postgres.umed.svc.cluster.local:5432/umed_clinic"
+  DATABASE_URL: "postgresql://umed_admin:2B3851F162c6b3e10d0bfc5cfE5a!@umed-postgres.umed.svc.cluster.local:5432/umed_clinic"
+  JWT_SECRET: "2b3851f162c6b3e10d0bfc5cfe5afa0eafe52f34c2acb2db2b4c695ade5e9d452679fc4da5e457674ec2c3a9b856b234411ac19467f337249da5607249101103"

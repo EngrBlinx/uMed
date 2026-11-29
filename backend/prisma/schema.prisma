@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -26,24 +24,51 @@ enum AppointmentStatus {
   NO_SHOW
 }
 
+// ─── Tenant ───────────────────────────────────────────────────────────────────
+
+model Hospital {
+  id           String    @id @default(uuid())
+  name         String
+  slug         String    @unique   // URL-safe identifier, e.g. "city-general"
+  logoUrl      String?
+  contactEmail String
+  users        User[]
+  doctors      Doctor[]
+  patients     Patient[]
+  slots        AvailabilitySlot[]
+  appointments Appointment[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([slug])
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
+  id           String    @id @default(uuid())
+  hospitalId   String
+  hospital     Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  email        String
   passwordHash String
   firstName    String
   lastName     String
   phone        String?
-  role         UserRole @default(PATIENT)
+  role         UserRole  @default(PATIENT)
   doctor       Doctor?
   patient      Patient?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  @@index([role])
+  // Email is unique within a hospital (like M365 — same address, different tenant)
+  @@unique([hospitalId, email])
+  @@index([hospitalId, role])
 }
 
 model Doctor {
   id               String             @id @default(uuid())
+  hospitalId       String
+  hospital         Hospital           @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   userId           String             @unique
   user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   specialty        String
@@ -53,34 +78,42 @@ model Doctor {
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
-  @@index([specialty])
+  @@index([hospitalId, specialty])
 }
 
 model Patient {
   id           String        @id @default(uuid())
+  hospitalId   String
+  hospital     Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   userId       String        @unique
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   dateOfBirth  DateTime?
   appointments Appointment[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+
+  @@index([hospitalId])
 }
 
 model AvailabilitySlot {
-  id          String       @id @default(uuid())
-  doctorId    String
-  doctor      Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  startsAt    DateTime
-  endsAt      DateTime
-  appointment Appointment?
-  createdAt   DateTime     @default(now())
+  id           String       @id @default(uuid())
+  hospitalId   String
+  hospital     Hospital     @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  doctorId     String
+  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  startsAt     DateTime
+  endsAt       DateTime
+  appointment  Appointment?
+  createdAt    DateTime     @default(now())
 
   @@unique([doctorId, startsAt, endsAt])
-  @@index([doctorId, startsAt])
+  @@index([hospitalId, startsAt])
 }
 
 model Appointment {
   id                 String            @id @default(uuid())
+  hospitalId         String
+  hospital           Hospital          @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   patientId          String
   doctorId           String
   availabilitySlotId String            @unique
@@ -93,6 +126,6 @@ model Appointment {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
-  @@index([patientId, status])
-  @@index([doctorId, status])
+  @@index([hospitalId, patientId, status])
+  @@index([hospitalId, doctorId, status])
 }

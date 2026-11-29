@@ -14,13 +14,43 @@ const prisma = new PrismaClient({
 });
 
 async function main() {
-  const developmentPasswordHash = await bcrypt.hash("development-only-password", 10);
-  const doctorUser = await prisma.user.upsert({
-    where: { email: "doctor@umed.local" },
-    update: { passwordHash: developmentPasswordHash },
+  const devPassword = await bcrypt.hash("development-only-password", 10);
+
+  // ── Create the demo hospital tenant ─────────────────────────────────────────
+  const hospital = await prisma.hospital.upsert({
+    where: { slug: "city-general" },
+    update: {},
     create: {
-      email: "doctor@umed.local",
-      passwordHash: developmentPasswordHash,
+      name: "City General Hospital",
+      slug: "city-general",
+      contactEmail: "admin@citygeneral.local",
+    },
+  });
+
+  console.log(`Hospital: ${hospital.name} (slug: ${hospital.slug})`);
+
+  // ── Admin user ───────────────────────────────────────────────────────────────
+  await prisma.user.upsert({
+    where: { hospitalId_email: { hospitalId: hospital.id, email: "admin@citygeneral.local" } },
+    update: { passwordHash: devPassword },
+    create: {
+      hospitalId: hospital.id,
+      email: "admin@citygeneral.local",
+      passwordHash: devPassword,
+      firstName: "Sam",
+      lastName: "Admin",
+      role: "ADMIN",
+    },
+  });
+
+  // ── Doctor ───────────────────────────────────────────────────────────────────
+  const doctorUser = await prisma.user.upsert({
+    where: { hospitalId_email: { hospitalId: hospital.id, email: "doctor@citygeneral.local" } },
+    update: { passwordHash: devPassword },
+    create: {
+      hospitalId: hospital.id,
+      email: "doctor@citygeneral.local",
+      passwordHash: devPassword,
       firstName: "Maya",
       lastName: "Okafor",
       role: "DOCTOR",
@@ -31,18 +61,21 @@ async function main() {
     where: { userId: doctorUser.id },
     update: {},
     create: {
+      hospitalId: hospital.id,
       userId: doctorUser.id,
-      specialty: "General practice",
+      specialty: "General Practice",
       bio: "Thoughtful primary care for every stage of life.",
     },
   });
 
+  // ── Patient ──────────────────────────────────────────────────────────────────
   const patientUser = await prisma.user.upsert({
-    where: { email: "patient@umed.local" },
-    update: { passwordHash: developmentPasswordHash },
+    where: { hospitalId_email: { hospitalId: hospital.id, email: "patient@citygeneral.local" } },
+    update: { passwordHash: devPassword },
     create: {
-      email: "patient@umed.local",
-      passwordHash: developmentPasswordHash,
+      hospitalId: hospital.id,
+      email: "patient@citygeneral.local",
+      passwordHash: devPassword,
       firstName: "Amina",
       lastName: "Mensah",
       role: "PATIENT",
@@ -52,9 +85,13 @@ async function main() {
   const patient = await prisma.patient.upsert({
     where: { userId: patientUser.id },
     update: {},
-    create: { userId: patientUser.id },
+    create: {
+      hospitalId: hospital.id,
+      userId: patientUser.id,
+    },
   });
 
+  // ── Availability Slots ───────────────────────────────────────────────────────
   const now = new Date();
   const slots = Array.from({ length: 6 }, (_, index) => {
     const startsAt = new Date(now);
@@ -62,15 +99,16 @@ async function main() {
     startsAt.setHours(9 + (index % 2) * 2, 0, 0, 0);
     const endsAt = new Date(startsAt);
     endsAt.setMinutes(30);
-    return { doctorId: doctor.id, startsAt, endsAt };
+    return { hospitalId: hospital.id, doctorId: doctor.id, startsAt, endsAt };
   });
 
   await prisma.availabilitySlot.createMany({ data: slots, skipDuplicates: true });
 
-  console.log(`Seeded doctor ${doctor.id}`);
-  console.log(`Seeded patient ${patient.id}`);
-  console.log(`Added ${slots.length} availability slots`);
-  console.log(`Use this patient ID to test booking: ${patient.id}`);
+  console.log(`Doctor  : ${doctorUser.email}`);
+  console.log(`Patient : ${patientUser.email}  (id: ${patient.id})`);
+  console.log(`Slots   : ${slots.length} added`);
+  console.log(`Password: development-only-password  (all seed accounts)`);
+  console.log(`\nSign in at: POST /api/hospitals/city-general/auth/sign-in`);
 }
 
 main()

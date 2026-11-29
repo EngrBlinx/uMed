@@ -1,29 +1,37 @@
 import { Router } from "express";
 import { prisma } from "../config/database.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
 
 function parseDate(value: unknown): Date | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-
+  if (typeof value !== "string") return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-router.get("/slots", async (request, response) => {
+// All appointment/slot routes require a valid JWT whose hospitalId scopes the query.
+
+// ─── Availability Slots ───────────────────────────────────────────────────────
+
+/**
+ * GET /api/appointments/slots
+ * List open slots for the authenticated user's hospital.
+ */
+router.get("/slots", requireAuth, async (request, response) => {
+  const { hospitalId } = request.auth!;
   const doctorId = typeof request.query.doctorId === "string" ? request.query.doctorId : undefined;
   const from = request.query.from ? parseDate(request.query.from) : null;
   const to = request.query.to ? parseDate(request.query.to) : null;
 
-  if (request.query.from && !from || request.query.to && !to) {
+  if ((request.query.from && !from) || (request.query.to && !to)) {
     response.status(400).json({ error: "from and to must be valid ISO dates" });
     return;
   }
 
   const slots = await prisma.availabilitySlot.findMany({
     where: {
+      hospitalId,
       doctorId,
       startsAt: {
         gte: from ?? undefined,
@@ -45,48 +53,72 @@ router.get("/slots", async (request, response) => {
   response.json(slots);
 });
 
-router.post("/slots", async (request, response) => {
+/**
+ * POST /api/appointments/slots
+ * Create a new availability slot (doctor/admin only).
+ */
+router.post("/slots", requireAuth, async (request, response) => {
+  const { auth } = request;
+  if (auth!.role !== "DOCTOR" && auth!.role !== "ADMIN") {
+    response.status(403).json({ error: "Only doctors or admins can create slots" });
+    return;
+  }
+
   const { doctorId, startsAt, endsAt } = request.body as Record<string, unknown>;
   const start = parseDate(startsAt);
   const end = parseDate(endsAt);
 
   if (typeof doctorId !== "string" || !start || !end || end <= start) {
-    response.status(400).json({ error: "doctorId, startsAt, and endsAt are required; endsAt must be later" });
+    response
+      .status(400)
+      .json({ error: "doctorId, startsAt, and endsAt are required; endsAt must be later" });
     return;
   }
 
+  // Ensure the doctor belongs to the same hospital
   const doctor = await prisma.doctor.findUnique({ where: { id: doctorId } });
-  if (!doctor) {
-    response.status(404).json({ error: "Doctor not found" });
+  if (!doctor || doctor.hospitalId !== auth!.hospitalId) {
+    response.status(404).json({ error: "Doctor not found in this hospital" });
     return;
   }
 
   const slot = await prisma.availabilitySlot.create({
-    data: { doctorId, startsAt: start, endsAt: end },
+    data: { hospitalId: auth!.hospitalId, doctorId, startsAt: start, endsAt: end },
   });
 
   response.status(201).json(slot);
 });
 
-router.post("/appointments", async (request, response) => {
-  const { patientId, availabilitySlotId, reason } = request.body as Record<string, unknown>;
+// ─── Appointments ─────────────────────────────────────────────────────────────
 
-  if (typeof patientId !== "string" || typeof availabilitySlotId !== "string") {
-    response.status(400).json({ error: "patientId and availabilitySlotId are required" });
+/**
+ * POST /api/appointments
+ * Book an appointment for the signed-in patient.
+ */
+router.post("/", requireAuth, async (request, response) => {
+  const { auth } = request;
+  if (auth!.role !== "PATIENT") {
+    response.status(403).json({ error: "Only patients can book appointments" });
     return;
   }
 
-  const [patient, slot] = await Promise.all([
-    prisma.patient.findUnique({ where: { id: patientId } }),
-    prisma.availabilitySlot.findUnique({ where: { id: availabilitySlotId } }),
-  ]);
+  const { availabilitySlotId, reason } = request.body as Record<string, unknown>;
 
-  if (!patient) {
-    response.status(404).json({ error: "Patient not found" });
+  if (typeof availabilitySlotId !== "string") {
+    response.status(400).json({ error: "availabilitySlotId is required" });
     return;
   }
 
-  if (!slot) {
+  // patientId comes from the JWT — no need to trust client input
+  const patientId = auth!.patientId;
+  if (!patientId) {
+    response.status(400).json({ error: "No patient profile found for this account" });
+    return;
+  }
+
+  const slot = await prisma.availabilitySlot.findUnique({ where: { id: availabilitySlotId } });
+
+  if (!slot || slot.hospitalId !== auth!.hospitalId) {
     response.status(404).json({ error: "Availability slot not found" });
     return;
   }
@@ -94,6 +126,7 @@ router.post("/appointments", async (request, response) => {
   try {
     const appointment = await prisma.appointment.create({
       data: {
+        hospitalId: auth!.hospitalId,
         patientId,
         doctorId: slot.doctorId,
         availabilitySlotId,
@@ -108,14 +141,25 @@ router.post("/appointments", async (request, response) => {
       response.status(409).json({ error: "This availability slot has already been booked" });
       return;
     }
-
     response.status(500).json({ error: "Unable to create appointment" });
   }
 });
 
-router.get("/patients/:patientId/appointments", async (request, response) => {
+/**
+ * GET /api/appointments/my
+ * List appointments for the signed-in patient.
+ */
+router.get("/my", requireAuth, async (request, response) => {
+  const { auth } = request;
+  const patientId = auth!.patientId;
+
+  if (!patientId) {
+    response.status(400).json({ error: "No patient profile found for this account" });
+    return;
+  }
+
   const appointments = await prisma.appointment.findMany({
-    where: { patientId: request.params.patientId },
+    where: { hospitalId: auth!.hospitalId, patientId },
     include: {
       doctor: {
         select: {
