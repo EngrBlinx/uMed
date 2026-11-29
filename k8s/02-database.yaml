@@ -34,6 +34,22 @@ spec:
       volumes:
         - name: pgdata
           emptyDir: {}
+          # Uncomment below (and remove emptyDir above) for persistent storage in production:
+          # persistentVolumeClaim:
+          #   claimName: postgres-pvc
+# ---
+# Uncomment below for persistent storage in production (Azure Managed Disk):
+# apiVersion: v1
+# kind: PersistentVolumeClaim
+# metadata:
+#   name: postgres-pvc
+#   namespace: umed
+# spec:
+#   accessModes:
+#     - ReadWriteOnce
+#   resources:
+#     requests:
+#       storage: 5Gi
 ---
 apiVersion: v1
 kind: Service

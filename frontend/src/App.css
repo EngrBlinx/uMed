@@ -9,6 +9,7 @@
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #50a87f; box-shadow: 0 0 0 4px #dcefe5; }
 .quiet-button { border: 0; background: transparent; color: #193838; font-size: 13px; font-weight: 700; cursor: pointer; }
 .auth-panel { display: grid; grid-template-columns: .8fr 1.2fr; gap: 35px; padding: 25px 30px; border-bottom: 1px solid #d2dcd5; background: #e9eee6; }
+.auth-panel .message { grid-column: 1 / -1; margin: 0; }
 .auth-panel p:last-child { max-width: 300px; margin: 9px 0 0; color: #617271; font-size: 13px; line-height: 1.5; }
 .auth-panel form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 14px; align-items: end; }
 .auth-switch { margin-top: 18px; padding: 0; border: 0; background: transparent; color: #e15b38; font-size: 12px; font-weight: 700; cursor: pointer; }

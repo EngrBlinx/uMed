@@ -24,12 +24,14 @@ spec:
             - secretRef:
                 name: umed-secret
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /api/health
               port: 4000
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /api/health
               port: 4000
             initialDelaySeconds: 15
             periodSeconds: 20

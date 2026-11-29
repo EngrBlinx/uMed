@@ -120,17 +120,33 @@ function App() {
 
   // ─── Hospital search ─────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    if (!searchQuery.trim()) {
+  function handleSearchChange(value: string) {
+    setSearchQuery(value)
+    if (!value.trim()) {
       setSearchResults([])
+      setSearchLoading(false)
       return
     }
     setSearchLoading(true)
-    const params = new URLSearchParams({ q: searchQuery })
-    fetch(`${apiUrl}/hospitals?${params}`)
+  }
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim()
+    if (!trimmed) return
+
+    const controller = new AbortController()
+    const params = new URLSearchParams({ q: trimmed })
+    fetch(`${apiUrl}/hospitals?${params}`, { signal: controller.signal })
       .then(r => r.ok ? r.json() : [])
       .then(setSearchResults)
-      .finally(() => setSearchLoading(false))
+      .catch(() => {
+        if (!controller.signal.aborted) setSearchResults([])
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSearchLoading(false)
+      })
+
+    return () => controller.abort()
   }, [searchQuery])
 
   async function registerHospital(event: FormEvent<HTMLFormElement>) {
@@ -228,16 +244,25 @@ function App() {
 
   async function loadSlots(token: string) {
     setSlotsLoading(true)
-    const params = new URLSearchParams({
-      from: new Date(`${from}T00:00:00`).toISOString(),
-      to: new Date(`${to}T23:59:59`).toISOString(),
-    })
-    if (doctorIdFilter.trim()) params.set('doctorId', doctorIdFilter.trim())
-    const response = await fetch(`${apiUrl}/appointments/slots?${params}`, {
-      headers: { Authorization: `Bearer ${session?.token ?? token}` },
-    })
-    if (response.ok) setSlots(await response.json())
-    setSlotsLoading(false)
+    try {
+      const params = new URLSearchParams({
+        from: new Date(`${from}T00:00:00`).toISOString(),
+        to: new Date(`${to}T23:59:59`).toISOString(),
+      })
+      if (doctorIdFilter.trim()) params.set('doctorId', doctorIdFilter.trim())
+      const response = await fetch(`${apiUrl}/appointments/slots?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.ok) {
+        setSlots(await response.json())
+      } else {
+        setError('Could not load available slots.')
+      }
+    } catch {
+      setError('We could not reach the booking service.')
+    } finally {
+      setSlotsLoading(false)
+    }
   }
 
   async function bookAppointment(event: FormEvent<HTMLFormElement>) {
@@ -324,7 +349,7 @@ function App() {
                 <input
                   placeholder="e.g. City General"
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onChange={e => handleSearchChange(e.target.value)}
                   autoFocus
                 />
               </label>
