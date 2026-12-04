@@ -13,6 +13,7 @@ datasource db {
 enum UserRole {
   PATIENT
   DOCTOR
+  STAFF
   ADMIN
 }
 
@@ -27,42 +28,110 @@ enum AppointmentStatus {
 // ─── Tenant ───────────────────────────────────────────────────────────────────
 
 model Hospital {
-  id           String    @id @default(uuid())
-  name         String
-  slug         String    @unique   // URL-safe identifier, e.g. "city-general"
-  logoUrl      String?
-  contactEmail String
-  users        User[]
-  doctors      Doctor[]
-  patients     Patient[]
-  slots        AvailabilitySlot[]
-  appointments Appointment[]
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                 String               @id @default(uuid())
+  name               String
+  slug               String               @unique
+  logoUrl            String?
+  contactEmail       String
+  departments        Department[]
+  specialties        Specialty[]
+  users              User[]
+  doctors            Doctor[]
+  patients           Patient[]
+  slots              AvailabilitySlot[]
+  appointments       Appointment[]
+  specialtyTransfers SpecialtyTransfer[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
 
   @@index([slug])
+}
+
+// ─── Static Permissions & Dynamic Departments / Specialties ───────────────────
+
+model Permission {
+  id          String                 @id @default(uuid())
+  key         String                 @unique
+  label       String
+  description String
+  category    String
+  departments DepartmentPermission[]
+  createdAt   DateTime               @default(now())
+}
+
+model Department {
+  id          String                 @id @default(uuid())
+  hospitalId  String
+  hospital    Hospital               @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  permissions DepartmentPermission[]
+  users       User[]
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@unique([hospitalId, name])
+  @@index([hospitalId])
+}
+
+model DepartmentPermission {
+  id           String     @id @default(uuid())
+  departmentId String
+  permissionId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@unique([departmentId, permissionId])
+  @@index([permissionId])
+}
+
+model Specialty {
+  id            String              @id @default(uuid())
+  hospitalId    String
+  hospital      Hospital            @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  users         User[]
+  doctors       Doctor[]
+  patients      Patient[]
+  transfersFrom SpecialtyTransfer[] @relation("TransferFromSpecialty")
+  transfersTo   SpecialtyTransfer[] @relation("TransferToSpecialty")
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@unique([hospitalId, name])
+  @@index([hospitalId])
 }
 
 // ─── Users ────────────────────────────────────────────────────────────────────
 
 model User {
-  id           String    @id @default(uuid())
-  hospitalId   String
-  hospital     Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
-  email        String
-  passwordHash String
-  firstName    String
-  lastName     String
-  phone        String?
-  role         UserRole  @default(PATIENT)
-  doctor       Doctor?
-  patient      Patient?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                  String              @id @default(uuid())
+  hospitalId          String
+  hospital            Hospital            @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  isSuperAdmin        Boolean             @default(false)
+  departmentId        String?
+  department          Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  specialtyId         String?
+  specialty           Specialty?          @relation(fields: [specialtyId], references: [id], onDelete: SetNull)
+  email               String
+  passwordHash        String
+  firstName           String
+  lastName            String
+  phone               String?
+  role                UserRole            @default(PATIENT)
+  doctor              Doctor?
+  patient             Patient?
+  initiatedTransfers  SpecialtyTransfer[] @relation("TransferredByUser")
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
-  // Email is unique within a hospital (like M365 — same address, different tenant)
+  // Email is unique within a hospital (same address can exist in different tenants)
   @@unique([hospitalId, email])
   @@index([hospitalId, role])
+  @@index([hospitalId, departmentId])
+  @@index([hospitalId, specialtyId])
 }
 
 model Doctor {
@@ -71,40 +140,66 @@ model Doctor {
   hospital         Hospital           @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
   userId           String             @unique
   user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  specialty        String
+  specialtyId      String?
+  specialty        Specialty?         @relation(fields: [specialtyId], references: [id], onDelete: SetNull)
   bio              String?
   appointmentSlots AvailabilitySlot[]
   appointments     Appointment[]
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
-  @@index([hospitalId, specialty])
+  @@index([hospitalId, specialtyId])
 }
 
 model Patient {
-  id           String        @id @default(uuid())
-  hospitalId   String
-  hospital     Hospital      @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
-  userId       String        @unique
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  dateOfBirth  DateTime?
-  appointments Appointment[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                 String              @id @default(uuid())
+  hospitalId         String
+  hospital           Hospital            @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  userId             String              @unique
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialtyId        String?
+  specialty          Specialty?          @relation(fields: [specialtyId], references: [id], onDelete: SetNull)
+  isCheckedIn        Boolean             @default(false)
+  checkedInAt        DateTime?
+  checkInNotes       String?
+  dateOfBirth        DateTime?
+  appointments       Appointment[]
+  specialtyTransfers SpecialtyTransfer[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([hospitalId])
+  @@index([hospitalId, specialtyId])
+}
+
+model SpecialtyTransfer {
+  id              String     @id @default(uuid())
+  hospitalId      String
+  hospital        Hospital   @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  patientId       String
+  patient         Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  fromSpecialtyId String?
+  fromSpecialty   Specialty? @relation("TransferFromSpecialty", fields: [fromSpecialtyId], references: [id], onDelete: SetNull)
+  toSpecialtyId   String
+  toSpecialty     Specialty  @relation("TransferToSpecialty", fields: [toSpecialtyId], references: [id], onDelete: Cascade)
+  transferredById String
+  transferredBy   User       @relation("TransferredByUser", fields: [transferredById], references: [id], onDelete: Restrict)
+  reason          String?
+  createdAt       DateTime   @default(now())
+
+  @@index([hospitalId, patientId, createdAt])
 }
 
 model AvailabilitySlot {
-  id           String       @id @default(uuid())
-  hospitalId   String
-  hospital     Hospital     @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
-  doctorId     String
-  doctor       Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  startsAt     DateTime
-  endsAt       DateTime
-  appointment  Appointment?
-  createdAt    DateTime     @default(now())
+  id          String       @id @default(uuid())
+  hospitalId  String
+  hospital    Hospital     @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  doctorId    String
+  doctor      Doctor       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  startsAt    DateTime
+  endsAt      DateTime
+  appointment Appointment?
+  createdAt   DateTime     @default(now())
 
   @@unique([doctorId, startsAt, endsAt])
   @@index([hospitalId, startsAt])
